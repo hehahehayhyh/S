@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>STONKS</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#07111d;color:white;font-family:Arial;overflow:hidden}
+button,input{font:inherit}
+button{background:#16a765;color:white;border:0;padding:12px;border-radius:9px;margin:3px;cursor:pointer}
+button:active{transform:scale(.96)}
+#loading{position:fixed;inset:0;background:#07111d;display:grid;place-items:center;z-index:20}
+#game{display:none}
+#world{position:fixed;inset:0}
+#top{position:fixed;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;z-index:3;pointer-events:none}
+#top span{background:#101e30;padding:12px;border-radius:10px}
+#open{position:fixed;top:65px;right:10px;z-index:5}
+#menu{position:fixed;inset:12% 4% 5%;background:#101e30;border:1px solid #28415e;border-radius:15px;padding:15px;overflow:auto;z-index:10;display:none}
+#menu h2{margin-top:5px}
+.card{background:#192c42;padding:12px;border-radius:10px;margin:7px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+input{background:#07111d;color:white;border:1px solid #456078;border-radius:7px;padding:10px;max-width:100%}
+.green{color:#32e99a}
+.red{color:#ff6262}
+#controls{position:fixed;bottom:15px;left:15px;z-index:4}
+#controls button{width:48px;height:48px;background:#263b54}
+#friends,#market,#profile,#companies{display:none}
+.small{font-size:12px;color:#a9bfd3}
+</style>
+</head>
+
+<body>
+
+<div id="loading">
+ <div style="text-align:center">
+  <h1 style="font-size:45px;color:#24e994">STONKS</h1>
+  <h3 id="loadtext">Connecting to markets...</h3>
+  <p id="loadpercent">0%</p>
+ </div>
+</div>
+
+<div id="game">
+
+<div id="world"></div>
+
+<div id="top">
+ <span>💵 $<b id="money">100</b></span>
+ <span>👤 <b id="player">Guest</b></span>
+ <span>🌎 <b id="server">Connecting</b></span>
+</div>
+
+<button id="open" onclick="showMenu()">OPEN MENU</button>
+
+<div id="controls">
+ <div><button onclick="move(0,-1)">▲</button></div>
+ <button onclick="move(-1,0)">◀</button>
+ <button onclick="move(0,1)">▼</button>
+ <button onclick="move(1,0)">▶</button>
+</div>
+
+<div id="menu">
+ <div class="row">
+  <h2>📈 STONKS TERMINAL</h2>
+  <button onclick="hideMenu()">CLOSE ✖</button>
+ </div>
+
+ <div class="card">
+  <h3>💰 Your Account</h3>
+  Balance: $<b id="balance">100</b><br>
+  Net worth: $<b id="worth">100</b><br>
+  Player ID: <span id="myid" class="small"></span>
+ </div>
+
+ <div class="row">
+  <button onclick="tab('market')">📈 MARKET</button>
+  <button onclick="tab('companies')">🏭 CREATE STOCK</button>
+  <button onclick="tab('friends')">🤝 FRIENDS</button>
+  <button onclick="tab('profile')">👤 PROFILE</button>
+ </div>
+
+ <section id="market">
+  <h3>Stock Exchange</h3>
+  <div id="stocks"></div>
+  <h3>Your Portfolio</h3>
+  <div id="portfolio"></div>
+ </section>
+
+ <section id="companies">
+  <h3>Create a stock</h3>
+  <input id="companyname" placeholder="Company name">
+  <input id="companyprice" type="number" placeholder="Starting price" value="1">
+  <button onclick="createCompany()">CREATE COMPANY</button>
+  <div id="companylist"></div>
+ </section>
+
+ <section id="friends">
+  <h3>🤝 Friends</h3>
+  <p>Your friend code:</p>
+  <div class="card">
+   <b id="friendcode"></b>
+   <button onclick="copyCode()">COPY CODE</button>
+  </div>
+  <input id="friendinput" placeholder="Enter friend's player ID">
+  <button onclick="addFriend()">SEND FRIEND REQUEST</button>
+  <h3>Incoming requests</h3>
+  <div id="requests"></div>
+  <h3>Your friends</h3>
+  <div id="friendlist"></div>
+ </section>
+
+ <section id="profile">
+  <h3>Player Profile</h3>
+  <p>Account type: Anonymous Guest</p>
+  <p>Player ID: <span id="profileid"></span></p>
+  <p>Server capacity: 10 players</p>
+  <p>Progress is saved on this device.</p>
+ </section>
+
+ <p class="small" id="status">Connected to STONKS.</p>
+</div>
+</div>
+
+<script>
+const SUPABASE_URL="https://pstynsztquibkuszwoad.supabase.co";
+const SUPABASE_KEY="sb_publishable_ehjO0SprXFt1xKzpWb4b8g_De3XCKV5";
+
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let user=null;
+let channel=null;
+let players={};
+let balance=100;
+let holdings={};
+let companies=[];
+let stocks=[
+ {name:"0000000000001",price:0.0000000000001},
+ {name:"STONKS INC",price:5},
+ {name:"TECH CORP",price:25},
+ {name:"MOON TECH",price:100},
+ {name:"BITCOIN",price:100000000},
+ {name:"DOGECOIN",price:1000000},
+ {name:"APPLE TECH",price:150},
+ {name:"NOVA",price:0.01}
+];
+
+let x=0,z=0;
+let scene,camera,renderer,playerObject;
+
+function save(){
+ localStorage.setItem("stonks_save",JSON.stringify({
+  balance,holdings,companies
+ }));
+}
+
+function load(){
+ try{
+  let s=JSON.parse(localStorage.getItem("stonks_save"));
+  if(s){
+   balance=s.balance??100;
+   holdings=s.holdings||{};
+   companies=s.companies||[];
+   companies.forEach(c=>{
+    if(!stocks.some(s=>s.name===c.name))stocks.push(c);
+   });
+  }
+ }catch(e){}
+}
+
+function updateUI(){
+ document.getElementById("money").textContent=balance.toLocaleString();
+ document.getElementById("balance").textContent=balance.toLocaleString();
+
+ let worth=balance;
+ for(let name in holdings){
+  let stock=stocks.find(s=>s.name===name);
+  if(stock)worth+=holdings[name]*stock.price;
+ }
+ document.getElementById("worth").textContent=worth.toLocaleString();
+}
+
+function tab(name){
+ ["market","companies","friends","profile"].forEach(t=>{
+  document.getElementById(t).style.display="none";
+ });
+ document.getElementById(name).style.display="block";
+ if(name==="market")renderMarket();
+ if(name==="companies")renderCompanies();
+ if(name==="friends")loadFriends();
+}
+
+function showMenu(){
+ document.getElementById("menu").style.display="block";
+ tab("market");
+}
+function hideMenu(){
+ document.getElementById("menu").style.display="none";
+}
+
+function renderMarket(){
+ let html="";
+ stocks.forEach((s,i)=>{
+  html+=`
+  <div class="card">
+   <div class="row">
+    <b>${s.name}</b>
+    <span class="green">$${s.price.toPrecision(7)}</span>
+   </div>
+   <button onclick="buy(${i},1)">BUY 1</button>
+   <button onclick="buy(${i},10)">BUY 10</button>
+   <button onclick="buy(${i},100)">BUY 100</button>
+   <button onclick="buy(${i},10000)">BUY 10K</button>
+   <button onclick="buy(${i},1000000)">BUY 1M</button>
+   <button onclick="sell(${i},1)">SELL 1</button>
+   <button onclick="sell(${i},100)">SELL 100</button>
+   <button onclick="sell(${i},10000)">SELL 10K</button>
+   <button onclick="sell(${i},1000000)">SELL 1M</button>
+  </div>`;
+ });
+ document.getElementById("stocks").innerHTML=html;
+ renderPortfolio();
+}
+
+function buy(i,n){
+ let s=stocks[i];
+ let cost=s.price*n;
+ if(cost>balance)return alert("Not enough money!");
+ balance-=cost;
+ holdings[s.name]=(holdings[s.name]||0)+n;
+ updateUI();save();renderMarket();
+}
+
+function sell(i,n){
+ let s=stocks[i];
+ if((holdings[s.name]||0)<n)return alert("Not enough shares!");
+ holdings[s.name]-=n;
+ balance+=s.price*n;
+ updateUI();save();renderMarket();
+}
+
+function renderPortfolio(){
+ let html="";
+ for(let name in holdings){
+  html+=`<div class="card">${name}: ${holdings[name]} shares</div>`;
+ }
+ document.getElementById("portfolio").innerHTML=html||"No shares yet.";
+}
+
+function createCompany(){
+ let name=document.getElementById("companyname").value.trim().toUpperCase();
+ let price=Number(document.getElementById("companyprice").value);
+ if(!name||!Number.isFinite(price)||price<=0)return alert("Enter a valid company and price.");
+ if(stocks.some(s=>s.name===name))return alert("That stock already exists.");
+ let c={name,price};
+ stocks.push(c);
+ companies.push(c);
+ save();
+ renderCompanies();
+ alert("Company created!");
+}
+
+function renderCompanies(){
+ document.getElementById("companylist").innerHTML=
+ companies.map(c=>`<div class="card">${c.name} — $${c.price}</div>`).join("");
+}
+
+// STOCK MARKET
+setInterval(()=>{
+ stocks.forEach(s=>{
+  if(s.name==="0000000000001"){
+   s.price*=1.08;
+  }else{
+   s.price*=1+(Math.random()-.49)*.035;
+   s.price=Math.max(.00000001,s.price);
+  }
+ });
+ if(document.getElementById("market").style.display==="block")renderMarket();
+ updateUI();
+ save();
+},5000);
+
+// GUEST LOGIN
+async function login(){
+ let result=await db.auth.getSession();
+ if(result.data.session){
+  user=result.data.session.user;
+ }else{
+  let r=await db.auth.signInAnonymously();
+  if(r.error){
+   document.getElementById("loadtext").textContent="Guest login failed";
+   document.getElementById("loadpercent").textContent=r.error.message;
+   return;
+  }
+  user=r.data.user;
+ }
+
+ document.getElementById("player").textContent="Guest-"+user.id.slice(0,5);
+ document.getElementById("myid").textContent=user.id;
+ document.getElementById("profileid").textContent=user.id;
+ document.getElementById("friendcode").textContent=user.id;
+
+ await connectServer();
+}
+
+// MULTIPLAYER
+async function connectServer(){
+ const serverNumber=Math.floor(Math.random()*100000);
+ const room="stonks-server-"+serverNumber;
+
+ channel=db.channel(room,{
+  config:{presence:{key:user.id}}
+ });
+
+ channel
+ .on("presence",{event:"sync"},()=>{
+  players=channel.presenceState();
+  let count=Object.keys(players).length;
+  document.getElementById("server").textContent=count+"/10";
+ })
+ .subscribe(async status=>{
+  if(status==="SUBSCRIBED"){
+   await channel.track({
+    id:user.id,
+    name:"Guest",
+    joined:new Date().toISOString()
+   });
+   document.getElementById("status").textContent="Connected to multiplayer!";
+  }
+ });
+}
+
+// FRIEND SYSTEM
+async function addFriend(){
+ let id=document.getElementById("friendinput").value.trim();
+ if(!id||id===user.id)return alert("Enter another player's ID.");
+
+ let {error}=await db.from("friend_requests").insert({
+  sender:user.id,
+  receiver:id,
+  status:"pending"
+ });
+
+ if(error)return alert("Request failed: "+error.message);
+ alert("Friend request sent!");
+ document.getElementById("friendinput").value="";
+}
+
+async function loadFriends(){
+ if(!user)return;
+
+ let incoming=await db.from("friend_requests")
+  .select("*")
+  .eq("receiver",user.id)
+  .eq("status","pending");
+
+ let requests=incoming.data||[];
+
+ document.getElementById("requests").innerHTML=requests.map(r=>`
+  <div class="card">
+   ${r.sender.slice(0,12)}
+   <button onclick="acceptFriend(${r.id})">ACCEPT</button>
+   <button onclick="rejectFriend(${r.id})">DECLINE</button>
+  </div>
+ `).join("")||"No requests.";
+
+ let accepted=await db.from("friend_requests")
+  .select("*")
+  .eq("status","accepted")
+  .or(`sender.eq.${user.id},receiver.eq.${user.id}`);
+
+ document.getElementById("friendlist").innerHTML=
+ (accepted.data||[]).map(r=>{
+  let id=r.sender===user.id?r.receiver:r.sender;
+  return `<div class="card">Friend: ${id}</div>`;
+ }).join("")||"No friends yet.";
+}
+
+async function acceptFriend(id){
+ let {error}=await db.from("friend_requests")
+  .update({status:"accepted"})
+  .eq("id",id)
+  .eq("receiver",user.id);
+ if(error)return alert(error.message);
+ loadFriends();
+}
+
+async function rejectFriend(id){
+ let {error}=await db.from("friend_requests")
+  .delete()
+  .eq("id",id)
+  .eq("receiver",user.id);
+ if(error)return alert(error.message);
+ loadFriends();
+}
+
+function copyCode(){
+ navigator.clipboard.writeText(user.id)
+ .then(()=>alert("Friend code copied!"))
+ .catch(()=>alert("Your friend code is: "+user.id));
+}
+
+// 3D WORLD
+function startWorld(){
+ scene=new THREE.Scene();
+ scene.background=new THREE.Color(0x82b9db);
+ scene.fog=new THREE.Fog(0x82b9db,30,180);
+
+ camera=new THREE.PerspectiveCamera(
+  70,innerWidth/innerHeight,.1,500
+ );
+
+ renderer=new THREE.WebGLRenderer({antialias:true});
+ renderer.setSize(innerWidth,innerHeight);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+ document.getElementById("world").appendChild(renderer.domElement);
+
+ scene.add(new THREE.HemisphereLight(0xffffff,0x445566,2));
+
+ let sun=new THREE.DirectionalLight(0xffffff,2);
+ sun.position.set(30,60,30);
+ scene.add(sun);
+
+ let ground=new THREE.Mesh(
+  new THREE.PlaneGeometry(300,300),
+  new THREE.MeshStandardMaterial({color:0x39834d})
+ );
+ ground.rotation.x=-Math.PI/2;
+ scene.add(ground);
+
+ // Roads
+ for(let i=-100;i<=100;i+=40){
+  let road=new THREE.Mesh(
+   new THREE.BoxGeometry(12,.1,300),
+   new THREE.MeshStandardMaterial({color:0x30343a})
+  );
+  road.position.set(i,.05,0);
+  scene.add(road);
+ }
+
+ // Buildings
+ for(let i=0;i<35;i++){
+  let h=8+Math.random()*25;
+  let b=new THREE.Mesh(
+   new THREE.BoxGeometry(8,h,8),
+   new THREE.MeshStandardMaterial({
+    color:new THREE.Color().setHSL(Math.random()*.1+.55,.4,.35)
+   })
+  );
+  b.position.set((Math.random()-.5)*130,h/2,(Math.random()-.5)*130);
+  scene.add(b);
+ }
+
+ // Trading terminal
+ let terminal=new THREE.Mesh(
+  new THREE.BoxGeometry(3,3,2),
+  new THREE.MeshStandardMaterial({color:0x13bd78})
+ );
+ terminal.position.set(0,1.5,-12);
+ scene.add(terminal);
+
+ let screen=new THREE.Mesh(
+  new THREE.BoxGeometry(2.3,1.4,.1),
+  new THREE.MeshBasicMaterial({color:0x00ff99})
+ );
+ screen.position.set(0,2,-10.9);
+ scene.add(screen);
+
+ playerObject=new THREE.Mesh(
+  new THREE.CapsuleGeometry(.6,1,4,8),
+  new THREE.MeshStandardMaterial({color:0xeeeeee})
+ );
+ playerObject.position.set(0,1,0);
+ scene.add(playerObject);
+
+ camera.position.set(0,7,12);
+ camera.lookAt(0,0,0);
+
+ animate();
+}
+
+function move(dx,dz){
+ x+=dx*2;
+ z+=dz*2;
+ playerObject.position.set(x,1,z);
+ camera.position.set(x,7,z+12);
+ camera.lookAt(x,1,z);
+
+ // Open terminal when close
+ if(Math.sqrt(x*x+(z+12)*(z+12))<5){
+  showMenu();
+ }
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ renderer.render(scene,camera);
+}
+
+window.addEventListener("resize",()=>{
+ if(!camera)return;
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+
+// STARTUP
+async function boot(){
+ load();
+
+ let steps=[
+  "Loading STONKS...",
+  "Building the city...",
+  "Loading markets...",
+  "Connecting guest account...",
+  "Starting multiplayer..."
+ ];
+
+ for(let i=0;i<steps.length;i++){
+  document.getElementById("loadtext").textContent=steps[i];
+  document.getElementById("loadpercent").textContent=
+   Math.round((i+1)/steps.length*100)+"%";
+  await new Promise(r=>setTimeout(r,250));
+ }
+
+ startWorld();
+ await login();
+
+ document.getElementById("loading").style.display="none";
+ document.getElementById("game").style.display="block";
+ updateUI();
+ renderMarket();
+}
+
+boot();
+</script>
+</body>
+</html>
